@@ -1,0 +1,6 @@
+{
+  "name": "LokRide",
+  "description": "Mobile-first bike and car ride-sharing PWA powered by Supabase, PostGIS, Realtime, Edge Functions, and MapLibre GL with OpenStreetMap.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": []
+}
