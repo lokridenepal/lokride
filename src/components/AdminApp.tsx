@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   LogOut,
   Map as MapIcon,
+  Settings2,
   ShieldCheck,
   Users,
   X,
@@ -18,6 +19,7 @@ import { formatMoney, formatShortDate, t } from '@/src/i18n/en';
 import type {
   ApplicationStatus,
   FareSettings,
+  AppSettings,
   Profile,
   RiderApplication,
   Trip,
@@ -31,7 +33,7 @@ interface AdminAppProps {
   onSignOut: () => Promise<void>;
 }
 
-type AdminSection = 'dashboard' | 'approvals' | 'users' | 'trips' | 'fares';
+type AdminSection = 'dashboard' | 'approvals' | 'users' | 'trips' | 'fares' | 'settings';
 
 interface ApplicationWithRider extends RiderApplication {
   rider?: Profile;
@@ -51,6 +53,7 @@ export const AdminApp: React.FC<AdminAppProps> = ({ profile, onSignOut }) => {
   const [applications, setApplications] = useState<ApplicationWithRider[]>([]);
   const [trips, setTrips] = useState<Trip[]>([]);
   const [fares, setFares] = useState<FareSettings[]>([]);
+  const [appSettings, setAppSettings] = useState<AppSettings | null>(null);
   const [onlineRidersCount, setOnlineRidersCount] = useState(0);
 
   const [appFilter, setAppFilter] = useState<'all' | ApplicationStatus>('pending');
@@ -65,13 +68,14 @@ export const AdminApp: React.FC<AdminAppProps> = ({ profile, onSignOut }) => {
     setLoading(true);
     setError(null);
     try {
-      const [pRes, aRes, vRes, tRes, fRes, rsRes] = await Promise.all([
+      const [pRes, aRes, vRes, tRes, fRes, rsRes, sRes] = await Promise.all([
         supabase.from('profiles').select('*').order('created_at', { ascending: false }),
         supabase.from('rider_applications').select('*').order('submitted_at', { ascending: false }),
         supabase.from('vehicles').select('*'),
         supabase.from('trips').select('*').order('requested_at', { ascending: false }).limit(200),
         supabase.from('fare_settings').select('*').order('vehicle_type', { ascending: true }),
         supabase.from('rider_status').select('rider_id, is_online').eq('is_online', true),
+        supabase.from('app_settings').select('*').eq('id', 1).maybeSingle(),
       ]);
 
       if (pRes.error) throw pRes.error;
@@ -93,6 +97,7 @@ export const AdminApp: React.FC<AdminAppProps> = ({ profile, onSignOut }) => {
       );
       setTrips((tRes.data as Trip[]) ?? []);
       setFares((fRes.data as FareSettings[]) ?? []);
+      setAppSettings((sRes.data as AppSettings) ?? null);
       setOnlineRidersCount(((rsRes.data as { rider_id: string }[]) ?? []).length);
     } catch (err) {
       setError(err instanceof Error ? err.message : t.common.errorGeneric);
@@ -189,6 +194,28 @@ export const AdminApp: React.FC<AdminAppProps> = ({ profile, onSignOut }) => {
     });
   };
 
+  const handleSaveAppSettings = async () => {
+    if (!appSettings) return;
+    await guard.run('app-settings', async () => {
+      setError(null);
+      setNotice(null);
+      const { error: sErr } = await supabase.rpc('admin_update_app_settings', {
+        p_service_area_enabled: !!appSettings.service_area_enabled,
+        p_service_area_name: appSettings.service_area_name,
+        p_service_area_lat: Number(appSettings.service_area_lat),
+        p_service_area_lng: Number(appSettings.service_area_lng),
+        p_service_area_radius_km: Number(appSettings.service_area_radius_km),
+        p_cash_only: true,
+        p_support_phone: appSettings.support_phone ?? '',
+        p_support_whatsapp: appSettings.support_whatsapp ?? '',
+        p_notice_text: appSettings.notice_text ?? '',
+      });
+      if (sErr) { setError(sErr.message); return; }
+      setNotice('Settings saved.');
+      await loadAll();
+    });
+  };
+
   const activeTripsCount = trips.filter((tr) =>
     ['requested', 'accepted', 'arrived', 'started'].includes(tr.status)
   ).length;
@@ -260,6 +287,7 @@ export const AdminApp: React.FC<AdminAppProps> = ({ profile, onSignOut }) => {
             { id: 'users' as const, label: t.nav.users, Icon: Users },
             { id: 'trips' as const, label: t.nav.trips, Icon: MapIcon },
             { id: 'fares' as const, label: t.nav.fares, Icon: DollarSign },
+            { id: 'settings' as const, label: 'Settings', Icon: Settings2 },
           ].map(({ id, label, Icon }) => {
             const active = section === id;
             return (
@@ -569,7 +597,7 @@ export const AdminApp: React.FC<AdminAppProps> = ({ profile, onSignOut }) => {
               </table>
             </div>
           </div>
-        ) : (
+        ) : section === 'fares' ? (
           <div className="space-y-5 max-w-3xl">
             <div>
               <h1 className="font-display text-2xl font-bold text-slate-900">{t.admin.faresTitle}</h1>
@@ -633,6 +661,97 @@ export const AdminApp: React.FC<AdminAppProps> = ({ profile, onSignOut }) => {
                   </button>
                 </div>
               ))}
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-5 max-w-3xl">
+            <div>
+              <h1 className="font-display text-2xl font-bold text-slate-900">Service & App Settings</h1>
+              <p className="text-sm text-slate-500 mt-1">Control launch area, support contacts, and app notice without code changes.</p>
+            </div>
+            {appSettings ? (
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Service city / area (Nepal)</label>
+                    <select
+                      value={appSettings.service_area_name}
+                      onChange={(e) => {
+                        const name = e.target.value;
+                        const presets: Record<string,{lat:number;lng:number;radius:number}> = {
+                          'Kathmandu Valley': {lat:27.7172,lng:85.3240,radius:18},
+                          'Pokhara': {lat:28.2096,lng:83.9856,radius:12},
+                          'Biratnagar': {lat:26.4525,lng:87.2718,radius:10},
+                          'Bharatpur (Chitwan)': {lat:27.6833,lng:84.4333,radius:12},
+                          'Butwal': {lat:27.7006,lng:83.4484,radius:10},
+                          'Birgunj': {lat:27.0104,lng:84.8821,radius:10},
+                          'Dharan': {lat:26.8065,lng:87.2846,radius:10},
+                          'Nepalgunj': {lat:28.0500,lng:81.6167,radius:10},
+                          'Dhangadhi': {lat:28.7014,lng:80.5898,radius:10},
+                          'Janakpur': {lat:26.7288,lng:85.9263,radius:10},
+                          'Hetauda': {lat:27.4287,lng:85.0322,radius:10},
+                          'Itahari': {lat:26.6646,lng:87.2718,radius:10},
+                        };
+                        const p = presets[name];
+                        setAppSettings({ ...appSettings, service_area_name: name, ...(p ? { service_area_lat: p.lat, service_area_lng: p.lng, service_area_radius_km: p.radius } : {}) });
+                      }}
+                      className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm bg-white"
+                    >
+                      {['Kathmandu Valley','Pokhara','Biratnagar','Bharatpur (Chitwan)','Butwal','Birgunj','Dharan','Nepalgunj','Dhangadhi','Janakpur','Hetauda','Itahari','Custom'].map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                    <p className="text-[11px] text-slate-500 mt-1">Choosing a city auto-fills center & radius (you can adjust).</p>
+                  </div>
+                  <label className="flex items-center gap-2 text-sm text-slate-800">
+                    <input type="checkbox" checked={!!appSettings.service_area_enabled} onChange={(e)=>setAppSettings({...appSettings, service_area_enabled: e.target.checked})} />
+                    Enable service-area limit (geofence)
+                  </label>
+                  <label className="flex items-center gap-2 text-sm text-slate-800">
+                    <input type="checkbox" checked={true} disabled />
+                    Cash-only payments (launch mode)
+                  </label>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Center latitude</label>
+                    <input type="number" step="0.0001" value={appSettings.service_area_lat} onChange={(e)=>setAppSettings({...appSettings, service_area_lat: Number(e.target.value)})} className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Center longitude</label>
+                    <input type="number" step="0.0001" value={appSettings.service_area_lng} onChange={(e)=>setAppSettings({...appSettings, service_area_lng: Number(e.target.value)})} className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Service radius (km)</label>
+                    <input type="number" step="1" min={1} max={200} value={appSettings.service_area_radius_km} onChange={(e)=>setAppSettings({...appSettings, service_area_radius_km: Number(e.target.value)})} className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Support phone</label>
+                    <input type="text" value={appSettings.support_phone ?? ''} onChange={(e)=>setAppSettings({...appSettings, support_phone: e.target.value})} className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm" placeholder="+977-..." />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Support WhatsApp</label>
+                    <input type="text" value={appSettings.support_whatsapp ?? ''} onChange={(e)=>setAppSettings({...appSettings, support_whatsapp: e.target.value})} className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm" placeholder="+977-..." />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-medium text-slate-600 mb-1">Passenger/rider notice (banner text)</label>
+                    <textarea value={appSettings.notice_text ?? ''} onChange={(e)=>setAppSettings({...appSettings, notice_text: e.target.value})} rows={2} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" placeholder="e.g. Cash-only launch in Kathmandu Valley." />
+                  </div>
+                </div>
+                <div className="flex items-center gap-3">
+                  <button type="button" disabled={guard.isBusy} onClick={() => void handleSaveAppSettings()} className="min-h-[44px] px-5 rounded-xl bg-emerald-700 text-white text-sm font-semibold hover:bg-emerald-800 disabled:opacity-60">Save settings</button>
+                  <span className="text-xs text-slate-500">Server-enforced for trip requests when geofence is enabled.</span>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-white rounded-2xl border border-slate-200 p-6 text-sm text-slate-600">Loading settings?</div>
+            )}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5">
+              <h2 className="text-sm font-semibold text-slate-900 mb-2">System status</h2>
+              <ul className="text-xs text-slate-600 space-y-1.5">
+                <li>? Payments: <span className="font-medium text-slate-800">Cash only</span> (digital gateway not configured)</li>
+                <li>? Trip expiry: <span className="font-medium text-slate-800">enabled</span> (pg_cron every minute + client check)</li>
+                <li>? Maps: OpenStreetMap/MapLibre (no paid map key)</li>
+                <li>? App type: PWA (installable). Play Store needs TWA/Capacitor wrapper + signing (see checklist).</li>
+              </ul>
             </div>
           </div>
         )}

@@ -18,6 +18,7 @@ import { getSupabaseClient } from '@/src/lib/supabase';
 import { DEFAULT_MAP_CENTER, RideMap } from '@/src/components/RideMap';
 import { RatingForm } from '@/src/components/RatingForm';
 import { PWAInstallButton } from '@/src/components/PWAInstallButton';
+import { AppNoticeBanner } from '@/src/components/AppNoticeBanner';
 import { locationTracker } from '@/src/services/locationTracking';
 import { formatCoords, reverseGeocode } from '@/src/services/geocoding';
 import { useActionGuard } from '@/src/hooks/useActionGuard';
@@ -527,6 +528,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
           </button>
         </div>
       </header>
+      <AppNoticeBanner />
 
       {/* Main Content */}
       <main className="flex-1 min-h-0 flex flex-col lg:flex-row relative overflow-hidden">

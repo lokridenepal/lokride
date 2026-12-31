@@ -77,6 +77,21 @@ export interface FareSettings {
   updated_at: string;
 }
 
+export interface AppSettings {
+  id: number;
+  service_area_enabled: boolean;
+  service_area_name: string;
+  service_area_lat: number;
+  service_area_lng: number;
+  service_area_radius_km: number;
+  cash_only: boolean;
+  support_phone: string;
+  support_whatsapp: string;
+  notice_text: string;
+  updated_by: string | null;
+  updated_at: string;
+}
+
 export interface FareEstimate {
   vehicle_type: VehicleType;
   distance_km: number;

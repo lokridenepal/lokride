@@ -1468,3 +1468,140 @@ GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO anon, authenticated;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated;
+
+
+-- ============================================================================
+-- 9. App Settings (admin-managed service area, cash-only, support, notice)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.app_settings (
+  id int PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+  service_area_enabled boolean NOT NULL DEFAULT true,
+  service_area_name text NOT NULL DEFAULT 'Kathmandu Valley',
+  service_area_lat double precision NOT NULL DEFAULT 27.7172,
+  service_area_lng double precision NOT NULL DEFAULT 85.3240,
+  service_area_radius_km numeric(6,2) NOT NULL DEFAULT 18,
+  cash_only boolean NOT NULL DEFAULT true,
+  support_phone text NOT NULL DEFAULT '',
+  support_whatsapp text NOT NULL DEFAULT '',
+  notice_text text NOT NULL DEFAULT '',
+  updated_by uuid REFERENCES public.profiles(id) ON DELETE SET NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO public.app_settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+ALTER TABLE public.app_settings ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS app_settings_select ON public.app_settings;
+CREATE POLICY app_settings_select ON public.app_settings FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS app_settings_admin_write ON public.app_settings;
+CREATE POLICY app_settings_admin_write ON public.app_settings FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.app_settings TO anon, authenticated;
+ALTER PUBLICATION supabase_realtime ADD TABLE public.app_settings;
+
+CREATE OR REPLACE FUNCTION public.admin_update_app_settings(
+  p_service_area_enabled boolean,
+  p_service_area_name text,
+  p_service_area_lat double precision,
+  p_service_area_lng double precision,
+  p_service_area_radius_km numeric,
+  p_cash_only boolean,
+  p_support_phone text,
+  p_support_whatsapp text,
+  p_notice_text text
+) RETURNS public.app_settings
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
+DECLARE v_row public.app_settings%ROWTYPE;
+BEGIN
+  IF NOT public.is_admin() THEN RAISE EXCEPTION 'Administrator access required.'; END IF;
+  IF p_service_area_lat NOT BETWEEN -90 AND 90 OR p_service_area_lng NOT BETWEEN -180 AND 180 THEN
+    RAISE EXCEPTION 'Invalid service area coordinates.';
+  END IF;
+  IF p_service_area_radius_km < 1 OR p_service_area_radius_km > 200 THEN
+    RAISE EXCEPTION 'Service radius must be between 1 and 200 km.';
+  END IF;
+  UPDATE public.app_settings SET
+    service_area_enabled = coalesce(p_service_area_enabled,true),
+    service_area_name = left(trim(coalesce(p_service_area_name,'Kathmandu Valley')), 80),
+    service_area_lat = p_service_area_lat,
+    service_area_lng = p_service_area_lng,
+    service_area_radius_km = p_service_area_radius_km,
+    cash_only = coalesce(p_cash_only,true),
+    support_phone = left(trim(coalesce(p_support_phone,'')), 40),
+    support_whatsapp = left(trim(coalesce(p_support_whatsapp,'')), 40),
+    notice_text = left(trim(coalesce(p_notice_text,'')), 280),
+    updated_by = auth.uid(),
+    updated_at = now()
+  WHERE id = 1 RETURNING * INTO v_row;
+  RETURN v_row;
+END; $$;
+
+CREATE OR REPLACE FUNCTION public.request_trip(
+  p_pickup_lat double precision,
+  p_pickup_lng double precision,
+  p_pickup_address text,
+  p_dropoff_lat double precision,
+  p_dropoff_lng double precision,
+  p_dropoff_address text,
+  p_vehicle_type public.vehicle_type,
+  p_payment_method public.payment_method DEFAULT 'cash'
+)
+RETURNS public.trips
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, extensions AS $$
+DECLARE
+  v_uid uuid := auth.uid();
+  v_profile public.profiles%ROWTYPE;
+  v_settings public.app_settings%ROWTYPE;
+  v_estimate jsonb;
+  v_trip public.trips%ROWTYPE;
+  v_distance_km numeric(10, 2);
+  v_pickup_km double precision;
+  v_dropoff_km double precision;
+BEGIN
+  IF v_uid IS NULL THEN RAISE EXCEPTION 'Authentication required.'; END IF;
+  SELECT * INTO v_profile FROM public.profiles WHERE id = v_uid;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Profile not found.'; END IF;
+  IF v_profile.blocked THEN RAISE EXCEPTION 'Your account is blocked and cannot request trips.'; END IF;
+  IF v_profile.role NOT IN ('passenger', 'admin') THEN RAISE EXCEPTION 'Only passenger accounts can request trips.'; END IF;
+
+  SELECT * INTO v_settings FROM public.app_settings WHERE id = 1;
+  IF FOUND AND v_settings.service_area_enabled THEN
+    v_pickup_km := extensions.ST_Distance(
+      extensions.ST_SetSRID(extensions.ST_MakePoint(p_pickup_lng, p_pickup_lat), 4326)::extensions.geography,
+      extensions.ST_SetSRID(extensions.ST_MakePoint(v_settings.service_area_lng, v_settings.service_area_lat), 4326)::extensions.geography
+    ) / 1000.0;
+    v_dropoff_km := extensions.ST_Distance(
+      extensions.ST_SetSRID(extensions.ST_MakePoint(p_dropoff_lng, p_dropoff_lat), 4326)::extensions.geography,
+      extensions.ST_SetSRID(extensions.ST_MakePoint(v_settings.service_area_lng, v_settings.service_area_lat), 4326)::extensions.geography
+    ) / 1000.0;
+    IF v_pickup_km > v_settings.service_area_radius_km OR v_dropoff_km > v_settings.service_area_radius_km THEN
+      RAISE EXCEPTION 'Service is currently available only in % (within % km).', v_settings.service_area_name, v_settings.service_area_radius_km;
+    END IF;
+  END IF;
+
+  PERFORM public.expire_stale_trips();
+  IF EXISTS (SELECT 1 FROM public.trips WHERE passenger_id = v_uid AND status IN ('requested','accepted','arrived','started')) THEN
+    RAISE EXCEPTION 'You already have an active trip.';
+  END IF;
+
+  v_estimate := public.estimate_fare(p_pickup_lat, p_pickup_lng, p_dropoff_lat, p_dropoff_lng, p_vehicle_type);
+  v_distance_km := (v_estimate ->> 'distance_km')::numeric(10, 2);
+  IF v_distance_km < 0.10 THEN RAISE EXCEPTION 'Pickup and drop-off points must be at least 100 meters apart.'; END IF;
+
+  INSERT INTO public.trips (
+    passenger_id, vehicle_type, status, pickup_location, pickup_lat, pickup_lng, pickup_address,
+    dropoff_location, dropoff_lat, dropoff_lng, dropoff_address,
+    distance_km, estimated_fare, fare_amount, currency, payment_method, payment_status, requested_at, expires_at
+  ) VALUES (
+    v_uid, p_vehicle_type, 'requested',
+    extensions.ST_SetSRID(extensions.ST_MakePoint(p_pickup_lng, p_pickup_lat), 4326)::extensions.geography,
+    p_pickup_lat, p_pickup_lng, nullif(trim(p_pickup_address), ''),
+    extensions.ST_SetSRID(extensions.ST_MakePoint(p_dropoff_lng, p_dropoff_lat), 4326)::extensions.geography,
+    p_dropoff_lat, p_dropoff_lng, nullif(trim(p_dropoff_address), ''),
+    v_distance_km, (v_estimate ->> 'fare_amount')::numeric(10,2), (v_estimate ->> 'fare_amount')::numeric(10,2),
+    (v_estimate ->> 'currency'), 'cash', 'pending', now(), now() + interval '3 minutes'
+  ) RETURNING * INTO v_trip;
+
+  INSERT INTO public.trip_events (trip_id, actor_id, event_type, payload)
+  VALUES (v_trip.id, v_uid, 'trip_requested', jsonb_build_object('vehicle_type', p_vehicle_type, 'distance_km', v_distance_km, 'fare_amount', v_trip.fare_amount, 'payment_method', 'cash'));
+  RETURN v_trip;
+END; $$;
+
+GRANT EXECUTE ON FUNCTION public.admin_update_app_settings(boolean,text,double precision,double precision,numeric,boolean,text,text,text) TO authenticated;
