@@ -5,7 +5,6 @@ import {
   Car,
   CheckCircle2,
   Clock,
-  CreditCard,
   Crosshair,
   History,
   LogOut,
@@ -62,7 +61,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
   const [dropoff, setDropoff] = useState<Coordinates | null>(null);
   const [dropoffAddress, setDropoffAddress] = useState('');
   const [vehicleType, setVehicleType] = useState<VehicleType>('bike');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
+  const paymentMethod: PaymentMethod = 'cash';
   const [estimate, setEstimate] = useState<FareEstimate | null>(null);
   const [estimating, setEstimating] = useState(false);
 
@@ -410,25 +409,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     });
   };
 
-  const handleDigitalPayment = async () => {
-    if (!completedTripToReview) return;
-    await guard.run('pay', async () => {
-      setError(null);
-      setNotice(null);
-      const { data, error: fnErr } = await supabase.functions.invoke('create-payment-intent', {
-        body: { trip_id: completedTripToReview.id },
-      });
-      if (fnErr) {
-        setNotice(t.passenger.digitalPayUnavailable);
-        return;
-      }
-      if (data?.client_secret) {
-        setNotice(`Payment reference created (${data.payment_reference}). Complete confirmation with your card provider.`);
-      } else if (data?.error) {
-        setNotice(String(data.error));
-      }
-    });
-  };
+
 
   const handleSubmitRating = async (score: number, comment: string) => {
     if (!completedTripToReview) return;
@@ -466,7 +447,6 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
     setDropoff({ lat: prev.dropoff_lat, lng: prev.dropoff_lng });
     setDropoffAddress(prev.dropoff_address);
     setVehicleType(prev.vehicle_type);
-    setPaymentMethod(prev.payment_method);
     setCompletedTripToReview(null);
     setPinStep('none');
   };
@@ -819,18 +799,7 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                           </span>
                         </div>
                         {completedTripToReview.payment_status !== 'paid' && (
-                          <div className="mt-3 space-y-2">
-                            <p className="text-xs text-slate-600">{t.passenger.cashSummaryNote}</p>
-                            <button
-                              type="button"
-                              disabled={guard.isBusy}
-                              onClick={() => void handleDigitalPayment()}
-                              className="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white text-slate-900 text-sm font-medium hover:bg-slate-50 flex items-center justify-center gap-2"
-                            >
-                              <CreditCard className="w-4 h-4" />
-                              <span>{t.passenger.digitalPayBtn}</span>
-                            </button>
-                          </div>
+                          <p className="mt-3 text-xs text-slate-600">{t.passenger.cashSummaryNote}</p>
                         )}
                       </div>
 
@@ -931,26 +900,10 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
                     </div>
                   </div>
 
-                  {/* Payment Method */}
-                  <div className="grid grid-cols-2 gap-2.5">
-                    {(['cash', 'digital'] as PaymentMethod[]).map((pm) => {
-                      const selected = paymentMethod === pm;
-                      return (
-                        <button
-                          key={pm}
-                          type="button"
-                          onClick={() => setPaymentMethod(pm)}
-                          className={`min-h-[44px] rounded-xl border px-3 py-2 flex items-center justify-center gap-2 text-xs font-medium transition-colors ${
-                            selected
-                              ? 'border-slate-900 bg-slate-900 text-white'
-                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                          }`}
-                        >
-                          {pm === 'cash' ? <Wallet className="w-4 h-4" /> : <CreditCard className="w-4 h-4" />}
-                          <span>{pm === 'cash' ? t.common.cash : t.common.digital}</span>
-                        </button>
-                      );
-                    })}
+                  {/* Payment Method (cash-only launch) */}
+                  <div className="min-h-[44px] rounded-xl border border-slate-900 bg-slate-900 text-white px-3 py-2 flex items-center justify-center gap-2 text-xs font-medium">
+                    <Wallet className="w-4 h-4" />
+                    <span>{t.common.cash} only</span>
                   </div>
 
                   {/* Server Fare Estimate */}
