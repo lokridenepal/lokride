@@ -243,6 +243,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onDisconnected }) => {
 
           <div className="pt-4 border-t border-slate-200 space-y-3">
             <PWAInstallButton />
+            <p className="text-center text-xs text-slate-500">
+              By continuing you agree to our{' '}
+              <a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-emerald-800 hover:underline">Terms</a>
+              {' '}and{' '}
+              <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-emerald-800 hover:underline">Privacy Policy</a>.
+            </p>
             {configSource === 'session' && (
               <button
                 type="button"

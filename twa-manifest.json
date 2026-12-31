@@ -1,0 +1,30 @@
+{
+  "packageId": "com.lokridenepal.lokride",
+  "host": "lokride.vercel.app",
+  "name": "LokRide",
+  "launcherName": "LokRide",
+  "display": "standalone",
+  "orientation": "portrait",
+  "themeColor": "#047857",
+  "themeColorDark": "#047857",
+  "navigationColor": "#047857",
+  "navigationColorDark": "#047857",
+  "navigationDividerColor": "#047857",
+  "navigationDividerColorDark": "#047857",
+  "backgroundColor": "#F7F8FA",
+  "enableNotifications": true,
+  "startUrl": "/",
+  "iconUrl": "https://lokride.vercel.app/pwa-512x512.png",
+  "maskableIconUrl": "https://lokride.vercel.app/pwa-maskable-512x512.png",
+  "shortcuts": [],
+  "signingKey": {
+    "path": "android.keystore",
+    "alias": "lokride"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "minSdkVersion": 21,
+  "browserPackageNames": ["com.android.chrome"],
+  "enableSiteSettingsShortcut": true,
+  "fallbackType": "customtabs"
+}

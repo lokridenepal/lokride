@@ -1063,6 +1063,11 @@ export const PassengerApp: React.FC<PassengerAppProps> = ({
 
               <div className="pt-4 border-t border-slate-200 space-y-3">
                 <PWAInstallButton />
+                <p className="text-center text-xs text-slate-500">
+                  <a href="/terms.html" target="_blank" rel="noopener noreferrer" className="text-emerald-800 hover:underline">Terms of Service</a>
+                  {' ? '}
+                  <a href="/privacy.html" target="_blank" rel="noopener noreferrer" className="text-emerald-800 hover:underline">Privacy Policy</a>
+                </p>
                 <button
                   type="button"
                   onClick={() => void onSignOut()}

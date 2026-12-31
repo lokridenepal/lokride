@@ -16,9 +16,9 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'maplibre-gl-worker.mjs'],
         manifest: {
           id: '/',
-          name: 'LokRide — Bike & Car Ride Sharing',
+          name: 'LokRide - Bike & Car Ride Sharing',
           short_name: 'LokRide',
-          description: 'Mobile-first ride-sharing PWA with real-time GPS tracking, PostGIS fares, and secure payments.',
+          description: 'Cash-only bike and car ride sharing in Nepal with live GPS tracking, server-calculated fares, and rider verification.',
           theme_color: '#047857',
           background_color: '#F7F8FA',
           display: 'standalone',

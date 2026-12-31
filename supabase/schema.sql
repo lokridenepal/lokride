@@ -1588,19 +1588,19 @@ BEGIN
   INSERT INTO public.trips (
     passenger_id, vehicle_type, status, pickup_location, pickup_lat, pickup_lng, pickup_address,
     dropoff_location, dropoff_lat, dropoff_lng, dropoff_address,
-    distance_km, estimated_fare, fare_amount, currency, payment_method, payment_status, requested_at, expires_at
+    distance_km, fare_amount, currency, payment_method, payment_status, expires_at
   ) VALUES (
     v_uid, p_vehicle_type, 'requested',
     extensions.ST_SetSRID(extensions.ST_MakePoint(p_pickup_lng, p_pickup_lat), 4326)::extensions.geography,
-    p_pickup_lat, p_pickup_lng, nullif(trim(p_pickup_address), ''),
+    p_pickup_lat, p_pickup_lng, left(coalesce(trim(p_pickup_address), ''), 240),
     extensions.ST_SetSRID(extensions.ST_MakePoint(p_dropoff_lng, p_dropoff_lat), 4326)::extensions.geography,
-    p_dropoff_lat, p_dropoff_lng, nullif(trim(p_dropoff_address), ''),
-    v_distance_km, (v_estimate ->> 'fare_amount')::numeric(10,2), (v_estimate ->> 'fare_amount')::numeric(10,2),
-    (v_estimate ->> 'currency'), 'cash', 'pending', now(), now() + interval '3 minutes'
+    p_dropoff_lat, p_dropoff_lng, left(coalesce(trim(p_dropoff_address), ''), 240),
+    v_distance_km, (v_estimate ->> 'fare_amount')::numeric(10,2), v_estimate ->> 'currency',
+    'cash', 'pending', now() + interval '3 minutes'
   ) RETURNING * INTO v_trip;
 
   INSERT INTO public.trip_events (trip_id, actor_id, event_type, payload)
-  VALUES (v_trip.id, v_uid, 'trip_requested', jsonb_build_object('vehicle_type', p_vehicle_type, 'distance_km', v_distance_km, 'fare_amount', v_trip.fare_amount, 'payment_method', 'cash'));
+  VALUES (v_trip.id, v_uid, 'requested', jsonb_build_object('vehicle_type', p_vehicle_type, 'fare_amount', v_trip.fare_amount, 'currency', v_trip.currency, 'distance_km', v_trip.distance_km, 'payment_method', 'cash'));
   RETURN v_trip;
 END; $$;
 
