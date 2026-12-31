@@ -1,5 +1,5 @@
--- ============================================================================
--- LokRide — Ride-Sharing Platform Schema (Supabase / PostgreSQL + PostGIS)
+﻿-- ============================================================================
+-- LokRide â€” Ride-Sharing Platform Schema (Supabase / PostgreSQL + PostGIS)
 -- Single source of truth for Passenger, Rider (Driver), and Admin apps.
 -- Run this entire file in Supabase SQL Editor.
 -- ============================================================================
@@ -1456,3 +1456,15 @@ GRANT EXECUTE ON FUNCTION public.expire_stale_trips() TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_review_application(uuid, public.application_status, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_set_user_blocked(uuid, boolean) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.admin_update_fare_settings(public.vehicle_type, numeric, numeric, numeric, numeric, numeric, text) TO authenticated;
+
+
+-- ---------------------------------------------------------------------------
+-- 8.x Grants (required for PostgREST/Supabase client access; RLS still applies)
+-- ---------------------------------------------------------------------------
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO anon, authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated;
